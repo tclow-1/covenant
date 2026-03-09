@@ -1,5 +1,7 @@
 import { listPendingBuyOrders, setBuyOrderStatus } from '../models/db/buy_orders.js'
 import { Mempool } from '../models/mempool.js'
+import { refreshFundingWalletState } from '../utils/funding_wallet.js'
+import { safeErrorMessage } from '../utils/logging.js'
 
 async function processPendingBuyOrder({ db, order }) {
   try {
@@ -32,7 +34,7 @@ async function processPendingBuyOrder({ db, order }) {
   }
 }
 
-export async function buyOrdersCron({ env }) {
+export async function reconcileBuyOrders({ env }) {
   const db = env.DB
 
   const startedAt = Date.now()
@@ -70,6 +72,18 @@ export async function buyOrdersCron({ env }) {
   }
 }
 
-export function runBuyOrdersCron(event, env, ctx) {
-  ctx.waitUntil(buyOrdersCron({ env }))
+export async function buyingMaintenanceCron({ env }) {
+  const results = await Promise.allSettled([refreshFundingWalletState(env), reconcileBuyOrders({ env })])
+
+  if (results[0].status === 'rejected') {
+    console.error('refreshFundingWalletState failed', safeErrorMessage(results[0].reason))
+  }
+
+  if (results[1].status === 'rejected') {
+    console.error('reconcileBuyOrders failed', safeErrorMessage(results[1].reason))
+  }
+}
+
+export function runBuyingMaintenanceCron(event, env, ctx) {
+  ctx.waitUntil(buyingMaintenanceCron({ env }))
 }
